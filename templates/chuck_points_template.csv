@@ -1,0 +1,13 @@
+# Chuck surface measurement. One row per measured point.
+# x_mm, y_mm: position in the chuck frame (origin = chuck center, +x right, +y away from the notch).
+# z_um: height in micrometers, measured on one surface, in one thermal state (record which in the file name).
+# Lines starting with # are ignored. Replace the example rows below with your data.
+point_id,x_mm,y_mm,z_um
+P001,0.00,0.00,0.000
+P002,36.00,0.00,-0.210
+P003,0.00,36.00,0.135
+P004,-36.00,0.00,0.322
+P005,0.00,-36.00,-0.044
+P006,72.00,0.00,-0.408
+P007,0.00,72.00,0.290
+P008,-72.00,0.00,0.511

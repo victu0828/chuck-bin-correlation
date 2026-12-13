@@ -1,0 +1,9 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Generated output (the demo writes here; real data must never be committed)
+demo_output/
+results/

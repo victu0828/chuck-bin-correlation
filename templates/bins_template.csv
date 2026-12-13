@@ -1,0 +1,7 @@
+# Test result per die. One row per die; die_id must match the die map.
+# For retested dies keep only the result you want to analyze (for example the final retest).
+die_id,bin
+C10R10,1
+C11R10,3
+C10R11,1
+C11R11,1

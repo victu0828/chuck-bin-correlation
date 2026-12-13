@@ -1,0 +1,8 @@
+# Die centers in the wafer frame (origin = wafer center, +y away from the notch), in mm.
+# Optional. If you leave out --die-map, the die map is generated from wafer_spec.json.
+# Use this file when your die map comes from the product layout (partial dies, reticle steps, skipped dies).
+die_id,x_mm,y_mm
+C10R10,-4.700,-4.850
+C11R10,4.700,-4.850
+C10R11,-4.700,4.850
+C11R11,4.700,4.850

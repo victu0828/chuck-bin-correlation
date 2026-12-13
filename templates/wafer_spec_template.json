@@ -1,0 +1,13 @@
+{
+  "_note": "Wafer and die layout. Keys starting with _ are comments. Units: mm and degrees.",
+  "diameter_mm": 300.0,
+  "edge_exclusion_mm": 3.0,
+  "die_pitch_x_mm": 9.4,
+  "die_pitch_y_mm": 9.7,
+  "grid_offset_x": 0.5,
+  "grid_offset_y": 0.5,
+  "pass_bins": [1],
+  "wafer_offset_x_mm": 0.0,
+  "wafer_offset_y_mm": 0.0,
+  "wafer_rotation_deg": 0.0
+}
