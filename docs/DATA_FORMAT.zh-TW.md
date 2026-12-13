@@ -2,9 +2,9 @@
 
 [English](DATA_FORMAT.md) | **繁體中文**
 
-這個專案要回答「fail 的 die 有沒有跟著 chuck 表面走」。前提是 chuck 量測和 die 的結果在同一個座標系、用同一套單位。所以下面的格式都是固定的，讀檔時會逐項檢查。不管哪一種機台或測試機，真實資料都要先轉成這些格式。怎麼轉要看產品和機台，不在這個專案的範圍內。
+chuck 量測和 die 的結果要在同一個座標系、用同一套單位，這個專案才答得出「fail 的 die 有沒有跟著 chuck 表面走」。所以下面的格式都是固定的，讀檔時會逐項檢查。真實資料不管來自哪一種機台或測試機，都要先轉成這些格式。怎麼轉要看產品和機台，這個專案不處理。
 
-每一種檔案的 template 都在 [`templates/`](../templates)。只想檢查檔案、不跑分析的話：
+每一種檔案的 template 都在 [`templates/`](../templates)。只想檢查檔案、不跑分析的話，下這個指令：
 
 ```
 python -m chuckbin check --points my_points.csv --bins my_bins.csv --wafer-spec my_spec.json
@@ -18,7 +18,7 @@ python -m chuckbin check --points my_points.csv --bins my_bins.csv --wafer-spec 
 
 ## 1. Chuck 量測點（`--points`，CSV，必要）
 
-一個量測點一列。可以一次給好幾個檔，用來比較不同的 sampling plan 或不同的熱狀態。
+一個量測點一列。要比較不同的 sampling plan 或熱狀態時，可以一次給好幾個檔。
 
 | 欄位 | 型別 | 意義 |
 |---|---|---|
@@ -26,7 +26,7 @@ python -m chuckbin check --points my_points.csv --bins my_bins.csv --wafer-spec 
 | `x_mm`、`y_mm` | 數字 | 在 chuck 座標系裡的位置 |
 | `z_um` | 數字 | 高度 |
 
-規則：至少 6 個點；任兩個點不能在同一個位置；一個檔只放一個表面、一種熱狀態。`#` 開頭的行會略過。
+至少要 6 個點，任兩個點不能在同一個位置，一個檔只放一個表面、一種熱狀態。`#` 開頭的行會略過。
 
 ## 2. Wafer spec（`--wafer-spec`，JSON，必要）
 
@@ -44,7 +44,7 @@ python -m chuckbin check --points my_points.csv --bins my_bins.csv --wafer-spec 
 
 ## 3. Die map（`--die-map`，CSV，選用）
 
-die 中心在 wafer 座標系裡的位置。沒給這個檔時，會依 wafer spec 自動產生（規則格點上的完整 die，`die_id` = `C<欄>R<列>`）。產品的 layout 不是單純格點時，才需要給這個檔。
+die 中心在 wafer 座標系裡的位置。沒給的話會依 wafer spec 自動產生（規則格點上的完整 die，`die_id` = `C<欄>R<列>`）。產品的 layout 不是單純格點時才需要給。
 
 | 欄位 | 型別 | 意義 |
 |---|---|---|
@@ -60,12 +60,12 @@ die 中心在 wafer 座標系裡的位置。沒給這個檔時，會依 wafer sp
 
 一顆 die 一列。重測過的 die，只留要分析的那一次結果。
 
-## 用在真實資料之前，還要先定義的事
+## 用在真實資料前要先講定的事
 
 要用在真實產品上，下面幾件事得先講定、寫下來：
 
-1. 測試機匯出 bin 的格式，以及它的 die 命名怎麼對應到 `die_id`。
+1. 測試機匯出 bin 的格式，還有測試機的 die 命名怎麼對應到 `die_id`。
 2. wafer 的 layout（pitch、offset、不完整或跳過的 die），或者直接從產品 layout 產生 die map。
-3. Chuck 量測：量哪一個表面、在哪一種熱狀態、量幾個點、點在哪裡，以及量測座標跟上面的 chuck 座標系怎麼對應。
-4. 測試時 wafer 在 chuck 上的位置（offset 和旋轉），如果不是置中的話。
-5. 哪些 bin 算 pass，以及有沒有哪些 fail bin 要分開分析。
+3. Chuck 量測要量哪一個表面、在哪一種熱狀態下量、量幾個點、點放在哪裡，量測座標跟上面的 chuck 座標系又怎麼對應。
+4. 測試時 wafer 如果不是置中擺在 chuck 上，要給實際位置（offset 和旋轉）。
+5. 哪些 bin 算 pass，有沒有哪些 fail bin 要分開分析。
