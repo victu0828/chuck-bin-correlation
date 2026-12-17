@@ -11,10 +11,17 @@ Three sampling plans measure that surface with a little noise:
   * 64 points on an 8 x 8 square grid that stays inside about 100 mm,
   * 30 points on two rings, with the inner ring rotated so that no point lands on the bump.
 
-Die results are simulated so that the chance of failing rises with the true local slope,
-plus a small random fail rate. Fails therefore cluster at the SE edge and around the
-northern bump, and the demo asks how well each sampling plan lets the analysis recover
-that link.
+Die results (v0.2) are simulated as two kinds of fail plus a random one, the way a
+wafer-level electro-optical test reports them:
+  * bin 5, electrical read fail: the chance rises where the true surface sits low after
+    leveling (probe overdrive drops there). Concentrated in the SE droop.
+  * bin 3, optical "light not found": the chance rises with the true local slope, because
+    a tilted surface changes the light's angle into an angle-sensitive grating coupler.
+    Concentrated on the flanks of the northern bump and on the steep rim of the SE droop.
+  * bin 7, random fail unrelated to the surface ("other").
+The electrical read is simulated first, so a die that fails it gets bin 5 even if its
+optical test would also have failed. The wafer spec declares bin 3 as "optical" and bin 5
+as "electrical"; the analysis is not told which surface quantity drives which.
 """
 
 import json
@@ -29,7 +36,8 @@ RADIUS = 150.0
 
 # Wafer: 300 mm, 3 mm edge exclusion, 9.4 x 9.7 mm dies -> 684 full dies.
 DEMO_SPEC = WaferSpec(diameter_mm=300.0, edge_exclusion_mm=3.0, die_pitch_x_mm=9.4, die_pitch_y_mm=9.7,
-                      grid_offset_x=0.5, grid_offset_y=0.5, pass_bins=[1])
+                      grid_offset_x=0.5, grid_offset_y=0.5, pass_bins=[1],
+                      fail_groups={"optical": [3], "electrical": [5]})
 
 TILT_X, TILT_Y = 0.010, -0.006       # um per mm
 BOWL = -3.0                          # um at the wafer edge relative to the center
@@ -52,6 +60,25 @@ def true_local_slope(x, y, h=0.25):
     gx = (true_height(x + h, y) - true_height(x - h, y)) / (2 * h) - TILT_X
     gy = (true_height(x, y + h) - true_height(x, y - h)) / (2 * h) - TILT_Y
     return np.hypot(gx, gy)
+
+
+def _true_plane():
+    """Least-squares plane of the true surface over the whole wafer: what ideal leveling removes."""
+    g = np.arange(-149.0, 150.0, 2.0)
+    gx, gy = np.meshgrid(g, g)
+    inside = gx ** 2 + gy ** 2 <= RADIUS ** 2
+    x, y = gx[inside], gy[inside]
+    coef, *_ = np.linalg.lstsq(np.column_stack([np.ones_like(x), x, y]), true_height(x, y), rcond=None)
+    return coef
+
+
+_PLANE = _true_plane()
+
+
+def true_distortion(x, y):
+    """True height minus the true best-fit plane, um. Negative = below the leveled plane."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    return true_height(x, y) - (_PLANE[0] + _PLANE[1] * x + _PLANE[2] * y)
 
 
 def _rings(spec):
@@ -87,14 +114,25 @@ def measure(points, noise_um, rng):
                          "x_mm": points[:, 0].round(2), "y_mm": points[:, 1].round(2), "z_um": z.round(3)})
 
 
-def simulate_bins(die_map, rng, base_fail=0.015, slope_mid=0.22, slope_width=0.04):
-    """Bin 1 = pass. Bin 3 = fail linked to local slope (for example an optical-loss bin).
-    Bin 7 = random fail unrelated to the surface. The analysis is not told which is which."""
-    s = true_local_slope(die_map.x_mm.to_numpy(), die_map.y_mm.to_numpy())
-    p_slope = 0.95 / (1 + np.exp(-(s - slope_mid) / slope_width))
-    slope_fail = rng.random(len(s)) < p_slope
-    random_fail = rng.random(len(s)) < base_fail
-    bins = np.where(slope_fail, 3, np.where(random_fail, 7, 1))
+OPTICAL_BIN, ELECTRICAL_BIN, RANDOM_BIN = 3, 5, 7
+
+
+def simulate_bins(die_map, rng, base_fail=0.015, slope_mid=0.22, slope_width=0.04, optical_max=0.9,
+                  low_mid=-3.0, low_width=0.6, electrical_max=0.9):
+    """Bin 1 = pass.
+    Bin 5 = electrical read fail, more likely where the true distortion after leveling is low
+            (sigmoid centered at low_mid um, falling toward 0 for dies at or above the plane).
+    Bin 3 = optical "light not found", more likely where the true local slope is high
+            (sigmoid centered at slope_mid mrad).
+    Bin 7 = random fail unrelated to the surface.
+    Order of test: electrical first, then optical, then the random fail."""
+    x, y = die_map.x_mm.to_numpy(), die_map.y_mm.to_numpy()
+    p_elec = electrical_max / (1 + np.exp((true_distortion(x, y) - low_mid) / low_width))
+    p_opt = optical_max / (1 + np.exp(-(true_local_slope(x, y) - slope_mid) / slope_width))
+    elec_fail = rng.random(len(x)) < p_elec
+    opt_fail = rng.random(len(x)) < p_opt
+    random_fail = rng.random(len(x)) < base_fail
+    bins = np.where(elec_fail, ELECTRICAL_BIN, np.where(opt_fail, OPTICAL_BIN, np.where(random_fail, RANDOM_BIN, 1)))
     return pd.DataFrame({"die_id": die_map.die_id, "bin": bins})
 
 

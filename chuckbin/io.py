@@ -74,6 +74,9 @@ class WaferSpec:
     grid_offset_x: float = 0.5        # die-center offset from the wafer center, in pitches
     grid_offset_y: float = 0.5
     pass_bins: list = field(default_factory=lambda: [1])
+    # Optional kinds of fail, for example {"optical": [3, 4], "electrical": [5, 6]}.
+    # Failing bins that are in no group are analyzed as "other".
+    fail_groups: dict = field(default_factory=dict)
     # Placement of the wafer on the chuck (wafer frame -> chuck frame).
     wafer_offset_x_mm: float = 0.0
     wafer_offset_y_mm: float = 0.0
@@ -82,6 +85,59 @@ class WaferSpec:
     @property
     def radius_mm(self):
         return self.diameter_mm / 2
+
+    def group_of(self, bins):
+        """Label each bin: "pass", the name of its fail group, or "other" for a failing bin in no
+        group. Without fail_groups every failing bin is labeled "fail" (one group, as in v0.1)."""
+        lookup = {int(b): "pass" for b in self.pass_bins}
+        for name, members in self.fail_groups.items():
+            lookup.update({int(b): name for b in members})
+        rest = "other" if self.fail_groups else "fail"
+        return [lookup.get(int(b), rest) for b in bins]
+
+    def group_names(self):
+        """Fail groups to analyze separately, in the order declared, then "other"."""
+        return list(self.fail_groups) + ["other"] if self.fail_groups else ["fail"]
+
+
+RESERVED_GROUP_NAMES = {"pass", "fail", "other", "all"}
+
+
+def _int_list(value, what, path):
+    if not isinstance(value, list) or not value:
+        raise InputError(f"{path}: {what} must be a non-empty list of bin numbers, e.g. [3, 4].")
+    out = []
+    for v in value:
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or float(v) != int(v):
+            raise InputError(f"{path}: {what} contains {v!r}; bins must be whole numbers.")
+        out.append(int(v))
+    if len(set(out)) != len(out):
+        raise InputError(f"{path}: {what} lists the same bin more than once.")
+    return out
+
+
+def _check_fail_groups(raw, pass_bins, path):
+    if not isinstance(raw, dict):
+        raise InputError(f'{path}: fail_groups must be an object such as {{"optical": [3], "electrical": [5]}}.')
+    groups, owner = {}, {}
+    for name, members in raw.items():
+        clean = str(name).strip()
+        if not clean:
+            raise InputError(f"{path}: fail_groups has a group with an empty name.")
+        if clean.lower() in RESERVED_GROUP_NAMES:
+            raise InputError(f"{path}: '{clean}' cannot be used as a fail group name "
+                             f"(reserved: {', '.join(sorted(RESERVED_GROUP_NAMES))}).")
+        if clean in groups:
+            raise InputError(f"{path}: fail group '{clean}' is defined twice.")
+        bins = _int_list(members, f"fail_groups['{clean}']", path)
+        for b in bins:
+            if b in pass_bins:
+                raise InputError(f"{path}: bin {b} is in pass_bins and also in fail group '{clean}'.")
+            if b in owner:
+                raise InputError(f"{path}: bin {b} is in two fail groups, '{owner[b]}' and '{clean}'.")
+            owner[b] = clean
+        groups[clean] = bins
+    return groups
 
 
 def load_wafer_spec(path):
@@ -102,6 +158,8 @@ def load_wafer_spec(path):
             raise InputError(f"{path}: {name} must be greater than 0.")
     if not spec.pass_bins:
         raise InputError(f"{path}: pass_bins must list at least one bin.")
+    spec.pass_bins = _int_list(spec.pass_bins, "pass_bins", path)
+    spec.fail_groups = _check_fail_groups(spec.fail_groups or {}, spec.pass_bins, path)
     return spec
 
 
@@ -119,6 +177,10 @@ def load_bins(path, die_map):
     """Test result per die: die_id, bin. Every die_id must exist in the die map."""
     df = _read_csv(path, ["die_id", "bin"], ["bin"])
     df["die_id"] = df.die_id.astype(str)
+    frac = df.index[df["bin"] != df["bin"].round()].tolist()
+    if frac:
+        rows = ", ".join(str(i + 2) for i in frac[:10])
+        raise InputError(f"{path}: column 'bin' must hold whole numbers; see line(s) {rows}.")
     df["bin"] = df["bin"].astype(int)
     if df.die_id.duplicated().any():
         dup = df.die_id[df.die_id.duplicated()].tolist()

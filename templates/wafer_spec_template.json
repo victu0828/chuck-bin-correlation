@@ -7,6 +7,8 @@
   "grid_offset_x": 0.5,
   "grid_offset_y": 0.5,
   "pass_bins": [1],
+  "_fail_groups_note": "Optional. Kinds of fail to analyze separately. A bin may be in one group only and not in pass_bins. Failing bins in no group are analyzed as 'other'. Delete fail_groups to analyze all fails together.",
+  "fail_groups": {"optical": [3], "electrical": [5]},
   "wafer_offset_x_mm": 0.0,
   "wafer_offset_y_mm": 0.0,
   "wafer_rotation_deg": 0.0

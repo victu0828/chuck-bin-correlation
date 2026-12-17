@@ -37,10 +37,31 @@ python -m chuckbin check --points my_points.csv --bins my_bins.csv --wafer-spec 
 | `die_pitch_x_mm`、`die_pitch_y_mm` | 10 | die 的 pitch |
 | `grid_offset_x`、`grid_offset_y` | 0.5 | die 中心相對於 wafer 中心的 offset，以 pitch 為單位（0.5 = wafer 中心沒有正對任何一顆 die 的中心） |
 | `pass_bins` | [1] | 算 pass 的 bin，其他 bin 一律算 fail |
+| `fail_groups` | 無 | 選用。要分開分析的 fail 種類，例如電性 bin 和光學 bin。見 [Fail groups](#fail-groups) |
 | `wafer_offset_x_mm`、`wafer_offset_y_mm` | 0 | wafer 中心在 chuck 座標系裡的位置 |
 | `wafer_rotation_deg` | 0 | wafer 在 chuck 座標系裡的旋轉角，逆時針為正 |
 
 `_` 開頭的 key 是註解。不認得的 key 會直接報錯，這樣打錯字才不會沒人發現。
+
+### Fail groups
+
+`fail_groups` 用來替 fail 的種類命名，並列出每一種包含哪些 bin。每個 group 會各自跟 pass die 比一次，全部 fail 合在一起也會再比一次。不同種類的 fail 指向不同的 chuck 問題時，這樣分才看得出來。以電光測試的 prober 為例，電性讀值 fail 指向高度（probe 接觸），光學「找不到光」的 fail 指向 local slope（耦合角度）。原因寫在 README 的[電性 bin 與光學 bin](../README.zh-TW.md#電性-bin-與光學-bin)。
+
+```json
+"pass_bins": [1],
+"fail_groups": {"optical": [3, 4], "electrical": [5, 6]}
+```
+
+讀檔時會檢查下面幾條規則：
+
+- 值是一個 object，key 是 group 名稱，value 是 bin 編號的 list。list 不能是空的，編號要是整數。
+- Group 名稱不能空白，也不能用 `pass`、`fail`、`other`、`all`（報告已經用掉這幾個名字）。
+- 一個 bin 最多只能屬於一個 group。
+- 放進 group 的 bin 不能同時出現在 `pass_bins` 裡。
+- 沒放進任何 group 的 fail bin，會合在一起當 `other` 分析。
+- 沒寫 `fail_groups` 時，所有 fail bin 當成同一組分析，跟 v0.1 一樣。
+
+`check` 會印出 bins 檔裡有幾顆 die 落在每個 group，group 裡有哪些 bin 沒出現在資料中也會列出來。Group 名稱是自由文字，分析不會從名稱推任何假設。不管 group 叫什麼，報告都會列出最能分出這個 group 的是哪一項表面特性。
 
 ## 3. Die map（`--die-map`，CSV，選用）
 
@@ -56,7 +77,7 @@ die 中心在 wafer 座標系裡的位置。沒給的話會依 wafer spec 自動
 | 欄位 | 型別 | 意義 |
 |---|---|---|
 | `die_id` | 文字 | 必須是 die map 裡有的 die |
-| `bin` | 整數 | 這顆 die 的 bin |
+| `bin` | 整數（不接受小數） | 這顆 die 的 bin |
 
 一顆 die 一列。重測過的 die，只留要分析的那一次結果。
 
@@ -68,4 +89,4 @@ die 中心在 wafer 座標系裡的位置。沒給的話會依 wafer spec 自動
 2. wafer 的 layout（pitch、offset、不完整或跳過的 die），或者直接從產品 layout 產生 die map。
 3. Chuck 量測要量哪一個表面、在哪一種熱狀態下量、量幾個點、點放在哪裡，量測座標跟上面的 chuck 座標系又怎麼對應。
 4. 測試時 wafer 如果不是置中擺在 chuck 上，要給實際位置（offset 和旋轉）。
-5. 哪些 bin 算 pass，有沒有哪些 fail bin 要分開分析。
+5. 哪些 bin 算 pass，哪些 fail bin 屬於電性、哪些屬於光學、哪些兩邊都不算（也就是 `fail_groups`）。所以每個 fail bin 都要先弄清楚是哪個測試步驟給的，是讀電 fail、光學 alignment 找不到光，還是光學測試後段才 fail。

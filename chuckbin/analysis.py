@@ -13,6 +13,13 @@ same way, so they can be compared on equal terms:
 
 A high AUC is a lead, not a proof: the surface is measured at a limited number of points,
 so dies far from any point inherit interpolation, not measurement.
+
+Kinds of fail. When the wafer spec declares fail_groups (for example optical and
+electrical bins), every analysis is also run per group: the dies of one group against
+the passing dies, with the fails of the other groups left out. Different kinds of fail
+can follow different surface quantities (an electrical contact problem follows height,
+an optical coupling problem follows angle), and mixing them in one "fail" label blurs
+both signals.
 """
 
 import numpy as np
@@ -23,9 +30,32 @@ from .io import to_chuck_frame
 
 FEATURES = {
     "local_slope_mrad": "Local slope after leveling (mrad)",
+    "distortion_um": "Distortion after leveling, signed (um)",
     "abs_distortion_um": "Distortion size after leveling (um)",
     "height_um": "Height (um)",
     "radius_mm": "Distance from center (mm)",
+}
+
+SHORT = {"local_slope_mrad": "local slope", "distortion_um": "distortion (signed)",
+         "abs_distortion_um": "distortion size", "height_um": "height", "radius_mm": "distance from center"}
+
+# Quantities that point to the same kind of chuck problem. Height and signed distortion differ
+# only by the leveling plane, so they often tie; the family is the robust answer.
+FAMILY = {"local_slope_mrad": "angle (local slope)", "distortion_um": "height (Z)",
+          "abs_distortion_um": "height (Z)", "height_um": "height (Z)", "radius_mm": "position on the wafer"}
+
+# A separator is only called "clear" below this p value (several quantities and groups are tested).
+CLEAR_P = 0.01
+
+# What a separating quantity points to on the chuck. Wording is deliberately cautious.
+MEANING = {
+    "local_slope_mrad": "an angle problem: local tilt the leveling cannot remove (for optical tests, "
+                        "coupling angle)",
+    "distortion_um": "a height (Z) problem: the surface after leveling sits {dir} than average there "
+                     "(for probe contact, {od} overdrive)",
+    "abs_distortion_um": "a height (Z) problem, in both directions (high and low spots)",
+    "height_um": "a height (Z) problem that includes the tilt; compare with the distortion after leveling",
+    "radius_mm": "an edge or center effect that the surface quantities do not explain by themselves",
 }
 
 
@@ -43,7 +73,38 @@ def die_table(die_map, bins, spec, surface):
     d["covered"] = surface.inside_coverage(x, y)
     d["nearest_point_mm"] = surface.nearest_point_mm(x, y)
     d["fail"] = ~d["bin"].isin(spec.pass_bins)
+    d["fail_group"] = spec.group_of(d["bin"])
     return d
+
+
+def group_view(d, group=None):
+    """Dies for one comparison. group=None: all fails against passing dies (the v0.1 view).
+    group=name: dies of that fail group against passing dies only; fails of every other group
+    are left out, so they neither count as fails nor dilute the passing dies."""
+    if group is None:
+        return d
+    v = d[(d.fail_group == group) | (d.fail_group == "pass")].copy()
+    v["fail"] = v.fail_group == group
+    return v
+
+
+def best_separator(sep):
+    """Row of the separation table furthest from AUC 0.5, plus the runner-up. The row's p_value
+    tells whether the separation is clear (below CLEAR_P) or could be chance."""
+    t = sep.dropna(subset=["auc"]).assign(strength=lambda x: (x.auc - 0.5).abs())
+    t = t.sort_values("strength", ascending=False).reset_index(drop=True)
+    if t.empty:
+        return None, None
+    return t.iloc[0], (t.iloc[1] if len(t) > 1 else None)
+
+
+def meaning(feature, auc, family=False):
+    """What a separating quantity points to. family=True words height like signed distortion,
+    since the two differ only by the leveling plane."""
+    if family and feature == "height_um":
+        feature = "distortion_um"
+    lower = auc < 0.5
+    return MEANING[feature].format(dir="lower" if lower else "higher", od="less" if lower else "more")
 
 
 def separation(d, features=FEATURES):

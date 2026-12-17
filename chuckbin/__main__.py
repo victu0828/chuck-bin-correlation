@@ -37,7 +37,7 @@ def cmd_demo(args):
     paths = demo_mod.write_demo_data(data)
     points = {name: paths[name] for name in demo_mod.PLAN_FILES}
     report = run(points, paths["bins"], paths["wafer_spec"], args.out, die_map_path=paths["die_map"],
-                 truth=(demo_mod.true_height, demo_mod.true_local_slope),
+                 truth=(demo_mod.true_height, demo_mod.true_local_slope, demo_mod.true_distortion),
                  title="Chuck surface vs die bin: demo with three sampling plans", demo_note=DEMO_NOTE)
     print(f"Demo inputs:  {data}\nReport:       {report}")
     return report
@@ -50,6 +50,28 @@ def cmd_analyze(args):
     return report
 
 
+def fail_group_report(spec, bins):
+    """Lines describing how the bins in the data fall into the declared fail groups."""
+    present = set(bins["bin"])
+    counts = bins["bin"].value_counts()
+    if not spec.fail_groups:
+        fails = sorted(b for b in present if b not in spec.pass_bins)
+        return [f"fail groups none declared: failing bins {', '.join(map(str, fails)) or 'none'} "
+                "are analyzed together"]
+    lines = []
+    for name, members in spec.fail_groups.items():
+        n = int(sum(counts.get(b, 0) for b in members))
+        missing = [b for b in members if b not in present]
+        note = f"; bin {', '.join(map(str, missing))} not in the data" if missing else ""
+        lines.append(f"fail group  {name}: bin {', '.join(map(str, members))}, {n} die{'s' if n != 1 else ''}{note}")
+    grouped = set(spec.pass_bins) | {b for m in spec.fail_groups.values() for b in m}
+    other = sorted(b for b in present if b not in grouped)
+    n_other = int(sum(counts.get(b, 0) for b in other))
+    lines.append(f"fail group  other: " + (f"bin {', '.join(map(str, other))}, {n_other} dies "
+                                           "(failing bins in no declared group)" if other else "no dies"))
+    return lines
+
+
 def cmd_check(args):
     spec = load_wafer_spec(args.wafer_spec)
     die_map = load_die_map(args.die_map) if args.die_map else generate_die_map(spec)
@@ -57,6 +79,8 @@ def cmd_check(args):
     print(f"wafer spec  OK: {spec.diameter_mm:g} mm, pitch {spec.die_pitch_x_mm:g} x {spec.die_pitch_y_mm:g} mm")
     print(f"die map     OK: {len(die_map)} dies" + ("" if args.die_map else " (generated from the spec)"))
     print(f"bins        OK: {len(bins)} dies, bins " + ", ".join(map(str, sorted(bins['bin'].unique()))))
+    for line in fail_group_report(spec, bins):
+        print(line)
     for p in args.points:
         pts = load_chuck_points(p)
         print(f"points      OK: {p}: {len(pts)} points")

@@ -8,40 +8,93 @@ On a wafer-level test tool, failing dies sometimes cluster in one part of the wa
 
 **Do the failing dies follow a property of the chuck surface, and which one: height, distortion after leveling, local slope, or just distance from the center?**
 
+On an electro-optical prober the fails come in kinds, so the question splits: **do electrical fails and optical fails follow different surface quantities?** Electrical fails that follow height point to a Z (contact) problem; optical fails that follow local slope point to an angle (coupling) problem. See [Electrical and optical bins](#electrical-and-optical-bins).
+
 It also asks the question that comes first in practice: **is the chuck measured densely enough, and in the right places, to answer that?**
 
 ![Local slope maps for three sampling plans](docs/images/fig_slope_maps.png)
 
+## Electrical and optical bins
+
+A wafer-level electro-optical test (for example silicon photonics or co-packaged optics) runs two tests on each die: an electrical read through a probe card, and an optical test that couples light through a fiber array into grating couplers on the die. A die that fails gets a bin that says which test failed. Those bins point to different problems on the chuck.
+
+| Kind of bin | What failed | Surface quantity it is expected to follow | Chuck problem it points to | Where a fix would start |
+|---|---|---|---|---|
+| Electrical | The electrical read: an open, a high-resistance contact, a reading out of limits | Height after leveling (signed distortion), mainly low spots; much less the slope | **Z / contact.** Where the surface sits below the leveled plane, the probes get less overdrive and contact can open or turn resistive. Where it sits high, overdrive rises. | Leveling, chuck planarity, overdrive setting |
+| Optical ("light not found") | The optical alignment search could not find enough light to lock on | Local slope after leveling first; the height (fiber-to-chip gap) more weakly | **Angle / coupling.** A local tilt changes the angle at which light meets the grating coupler. | Local flatness of the chuck, the angle budget of the optical setup |
+
+**Why the optical test is angle-sensitive.** A grating coupler only couples light well near the angle it was designed for: light enters the waveguide only when the angle of incidence, the grating period and the wavelength satisfy its phase-matching condition. A local tilt of the chuck tilts the die and adds directly to that angle, which shifts the coupling peak. At a fixed test wavelength a tilted die couples less light. The alignment search usually moves the fiber array in position only, not in angle, so on a die tilted far enough the search finds too little light and ends with "light not found". Probe contact, in contrast, depends far more on height than on angle.
+
+**Why analyze them separately.** If optical and electrical fails share one "fail" label, each signal is diluted by the other: the slope link of the optical fails is weakened by electrical fails that sit on flat but low ground, and the height link of the electrical fails is weakened by optical fails on steep but high ground. Split, each kind is compared with the passing dies on its own and the answer becomes "this is a height problem" or "this is an angle problem", which lead to different fixes. In the demo below, the local slope AUC is 0.95 for optical fails alone but 0.84 for all fails together.
+
+**How to declare the groups.** Add `fail_groups` to the wafer spec. Failing bins that are in no group are analyzed as `other`. Without `fail_groups` everything works as in v0.1: all failing bins form one group.
+
+```json
+"pass_bins": [1],
+"fail_groups": {"optical": [3, 4], "electrical": [5, 6]}
+```
+
+The group names are yours; the analysis does not assume anything from them. It reports, for every group, which surface quantity separates that group from the passing dies best, and whether that is a slope (angle), a height (Z) or a position (edge or center) quantity. Details in [docs/DATA_FORMAT.md](docs/DATA_FORMAT.md#fail-groups).
+
+**Caveats.** The links in the table above are expected mechanisms to test, not conclusions. The same bin can have other causes: probe card wear or contamination, fiber array damage, device defects, alignment or optical inspection problems. Where the chuck is both low and steep, such as a drooping edge, height and slope rise together and both will separate the fails; then the places where they disagree carry the information. A group with only a few dies gives wide intervals, so treat its ranking as a hint.
+
 ## The demo
 
-A made-up chuck surface has a small tilt, a shallow bowl, a droop at the lower-right (SE) edge and a local bump halfway between the center and the top (N) edge. A 300 mm wafer carries 684 dies. Dies fail more often where the true local slope is high, plus a small random fail rate, so fails cluster at the SE edge and around the northern bump.
+A made-up chuck surface has a small tilt, a shallow bowl, a droop at the lower-right (SE) edge and a local bump halfway between the center and the top (N) edge. A 300 mm wafer carries 684 dies. Since v0.2 the demo simulates three kinds of fail, the way an electro-optical test reports them:
 
-The same surface is then "measured" three ways, with a little noise:
+- **Bin 3, optical "light not found"** (30 dies): more likely where the true local slope is high. These fall on the flanks of the northern bump and on the steep rim of the SE droop.
+- **Bin 5, electrical read fail** (29 dies): more likely where the true surface sits below the leveled plane. These fall in the deepest part of the SE droop and, more rarely, where the edge sits a little low elsewhere.
+- **Bin 7, random fail** (10 dies) unrelated to the surface, analyzed as `other`.
 
-| Sampling plan | Layout | What the demo shows |
-|---|---|---|
-| 82 points | Center plus four rings out to 144 mm | Recovers both clusters; no die lies outside the measured area |
-| 64 points | 8 × 8 square grid, ±101.5 mm | 244 of 684 dies, including most of the SE edge, lie outside the measured area. Its edge values are extrapolation, yet its overall AUC still looks good: a warning, not a result |
-| 30 points | Center plus rings at 70 mm and 135 mm | Reaches the edge but the inner ring misses the bump: failing dies there show no more slope than passing dies |
+The electrical read is simulated first, so a die that fails it gets bin 5 even if its optical test would also have failed. How strongly slope and height turn into fails is made up for the demo; real sensitivity depends on the coupler design, the probe card and the test recipe. The demo wafer spec declares `"fail_groups": {"optical": [3], "electrical": [5]}`; the analysis is not told which surface quantity drives which group.
 
-More points are not automatically better; where the points are matters as much. The 64-point grid has more points than the 30-point plan and still cannot see the edge.
+![Bin map colored by fail group](docs/images/fig_bin_map.png)
 
-![Bin map](docs/images/fig_bin_map.png)
+The same surface is then "measured" three ways, with a little noise. AUC is 0.5 for no separation; values far below 0.5 mean the fails have *lower* values, so 0.05 is as strong a separation as 0.95.
+
+| Sampling plan | Layout | Optical fails: AUC local slope | Electrical fails: AUC signed distortion | All fails together: AUC local slope / signed distortion | What the demo shows |
+|---|---|---|---|---|---|
+| 82 points | Center plus four rings out to 144 mm | 0.95 | 0.05 | 0.84 / 0.31 | Recovers both kinds: optical fails follow slope, electrical fails sit low. No die lies outside the measured area |
+| 64 points | 8 × 8 square grid, ±101.5 mm | 0.95 | 0.05 | 0.85 / 0.27 | 244 of 684 dies, including most of the SE edge, lie outside the measured area: 25 of the 29 electrical fails. Its edge values are extrapolation, yet its AUCs still look good: a warning, not a result |
+| 30 points | Center plus rings at 70 mm and 135 mm | 0.80 | 0.05 | 0.77 / 0.22 | Reaches the edge but the inner ring misses the bump: the 11 optical fails there show a median local slope of 0.046 mrad against 0.040 mrad for passing dies |
+
+Three things to read from it:
+
+1. **Each kind of fail follows its own quantity.** In every plan the strongest separator for optical fails is local slope (angle) and for electrical fails a height quantity (signed distortion or height, which differ only by the leveling plane). The random bin 7 shows no clear separator in any plan.
+2. **Mixing them blurs both.** All fails together give a local slope AUC of 0.84 instead of 0.95 and a signed distortion AUC of 0.31 instead of 0.05. With the 30-point plan the strongest separator for all fails together even switches to signed distortion, so the mixed label cannot say whether the problem is height or angle.
+3. **Height and slope can go together.** Electrical fails also show a local slope AUC of 0.90 (82 points), because the SE droop is both low and steep. The bump tells them apart: it is steep on its flanks but high, not low, on top, and it carries optical fails and no electrical fails.
+
+More points are not automatically better; where the points are matters as much. The 64-point grid has more points than the 30-point plan and still cannot see the edge, which is where the electrical fails are.
+
+Which surface quantity separates each kind of fail, plan by plan:
+
+![AUC per fail group](docs/images/fig_group_separation.png)
+
+Signed distortion after leveling, with each kind of fail marked by its own shape. Blue areas sit below the leveled plane, where a probe card gets less overdrive:
+
+![Distortion maps](docs/images/fig_distortion_maps.png)
+
+Fail rate of each kind of fail against local slope and against signed distortion:
+
+![Fail rate per group against local slope and signed distortion](docs/images/fig_group_fail_rates.png)
 
 ## What the analysis does
 
-1. **Surface**: fits a plane to the points (the tilt that leveling can remove) and a thin-plate spline through them. Height, distortion after leveling and local slope after leveling are read at every die center.
+1. **Surface**: fits a plane to the points (the tilt that leveling can remove) and a thin-plate spline through them. Height, distortion after leveling (signed, and its size) and local slope after leveling are read at every die center.
 2. **Coverage**: marks every die that lies outside the area enclosed by the measured points, and the distance to the nearest point, so extrapolated values are never mistaken for measurement.
 3. **Separation**: for each surface quantity, compares failing and passing dies with the AUC and a Mann-Whitney test, over all dies and over measured dies only.
-4. **Fail rate against slope**: fail rate in five equal-count slope groups, with 95 % Wilson intervals.
-5. **Hot zones**: fail rate by compass sector and radial band; zones at least twice the wafer average are examined plan by plan.
-6. **Demo only**: compares each reconstruction with the true surface.
+4. **Per fail group** (when `fail_groups` is declared): repeats the separation, the fail rate curves and the hot zones for each group against the passing dies, leaving the other groups' fails out, and names the quantity that separates each group best. A separator is only called clear when p < 0.01.
+5. **Fail rate against slope and against distortion**: fail rate in five equal-count groups, with 95 % Wilson intervals.
+6. **Hot zones**: fail rate by compass sector and radial band; zones at least twice the wafer average are examined plan by plan.
+7. **Demo only**: compares each reconstruction with the true surface.
 
-| Fail rate rises with local slope | Which quantity separates the fails |
+All fails together, as in v0.1:
+
+| Fail rate against local slope | Which quantity separates the fails |
 | --- | --- |
 | ![Fail rate vs slope](docs/images/fig_fail_vs_slope.png) | ![AUC](docs/images/fig_separation.png) |
 
-A link between fails and slope says where to look, not what the cause is. The next step is always an independent check, such as re-measuring the chuck at the hot zone or testing the same wafer rotated.
+A link between fails and a surface quantity says where to look, not what the cause is. The next step is always an independent check, such as re-measuring the chuck at the hot zone, testing the same wafer rotated, or swapping the probe card or fiber array.
 
 ## Running it
 
@@ -52,18 +105,18 @@ pip install -r requirements.txt
 python -m chuckbin demo --open
 ```
 
-On Windows, double-click `run_demo.bat`. The demo writes its synthetic inputs to `demo_output/demo_data/` and a report (`report.html`, `report.md`), figures and per-die tables to `demo_output/`.
+On Windows, double-click `run_demo.bat`. The demo writes its synthetic inputs to `demo_output/demo_data/` and a report (`report.html`, `report.md`), figures and per-die tables to `demo_output/`. The per-die tables have a `fail_group` column.
 
 ## Using your own data
 
-This project needs **pre-defined formats** for the bin data and the chuck point measurement; real exports from a tester or a metrology tool must be converted to them first. The formats, the coordinate frame and the list of what still has to be defined for a real product are in [docs/DATA_FORMAT.md](docs/DATA_FORMAT.md), with templates in [`templates/`](templates).
+This project needs **pre-defined formats** for the bin data and the chuck point measurement, and a wafer spec that says which bins pass and, optionally, which failing bins are electrical and which optical; real exports from a tester or a metrology tool must be converted to them first. The formats, the coordinate frame and the list of what still has to be defined for a real product are in [docs/DATA_FORMAT.md](docs/DATA_FORMAT.md), with templates in [`templates/`](templates).
 
 ```
 python -m chuckbin check   --points points.csv --bins bins.csv --wafer-spec wafer_spec.json
 python -m chuckbin analyze --points cold.csv hot.csv --bins bins.csv --wafer-spec wafer_spec.json --out results --open
 ```
 
-Several `--points` files are compared side by side, for example two sampling plans or the same chuck measured cold and hot. A die map file (`--die-map`) is optional; without it the die map is generated from the wafer spec.
+Several `--points` files are compared side by side, for example two sampling plans or the same chuck measured cold and hot. A die map file (`--die-map`) is optional; without it the die map is generated from the wafer spec. `check` also lists how the bins in your data fall into the declared fail groups.
 
 ## Project layout
 
@@ -72,11 +125,11 @@ chuckbin/
   io.py        input formats and validation
   wafer.py     die map from the wafer spec
   surface.py   plane fit, thin-plate spline surface, slope, coverage
-  analysis.py  per-die table, AUC and tests, fail rate by slope, hot zones
+  analysis.py  per-die table, fail groups, AUC and tests, fail rate curves, hot zones
   plots.py     figures
   report.py    Markdown and HTML report
   pipeline.py  runs everything for one or more chuck measurements
-  demo.py      the synthetic surface, sampling plans and bins
+  demo.py      the synthetic surface, sampling plans and bins (optical, electrical, random)
 docs/          data formats, figures
 templates/     input file templates
 tests/         pytest tests
@@ -86,4 +139,4 @@ Run the tests with `python -m pytest`.
 
 ## About
 
-Written by Vic Tu as a demonstration of an analysis method. Developed with AI assistance. Released under the MIT License.
+Written by Vic Tu as a demonstration of an analysis method. Developed with AI assistance. Released under the MIT License. Version history in [CHANGELOG.md](CHANGELOG.md).
